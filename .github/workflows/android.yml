@@ -25,6 +25,10 @@ jobs:
           packages: platform-tools
       - name: Install SDK
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - name: Set up Gradle 8.13
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
       - name: Generate wrapper
         run: gradle wrapper --gradle-version 8.13
       - name: Assemble debug APK
