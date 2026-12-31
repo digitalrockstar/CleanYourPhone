@@ -1,15 +1,18 @@
 package com.cleanphone
 
 import android.app.AppOpsManager
+import android.app.role.RoleManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Process
-import android.app.role.RoleManager
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -52,6 +55,7 @@ private fun CleanPhoneApp() {
     var screen by remember { mutableStateOf("home") }
     var apps by remember { mutableStateOf(emptyList<LaunchableApp>()) }
     var query by remember { mutableStateOf("") }
+    var defaultHome by remember { mutableStateOf(isDefaultHome(context)) }
 
     fun refreshApps() {
         val pm = context.packageManager
@@ -65,26 +69,60 @@ private fun CleanPhoneApp() {
             .distinctBy { it.packageName }
             .sortedBy { it.label.lowercase(Locale.getDefault()) }
     }
+
+    val homeRoleLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        defaultHome = isDefaultHome(context)
+    }
+
+    fun requestHomeRole() {
+        val roleManager = context.getSystemService(RoleManager::class.java)
+        val intent = if (roleManager?.isRoleAvailable(RoleManager.ROLE_HOME) == true) {
+            roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME)
+        } else {
+            Intent("android.settings.HOME_SETTINGS")
+        }
+        homeRoleLauncher.launch(intent)
+    }
+
+    BackHandler(enabled = screen != "home") {
+        screen = "home"
+        query = ""
+    }
+
     LaunchedEffect(Unit) { refreshApps() }
+    LaunchedEffect(screen) {
+        if (screen == "setup") defaultHome = isDefaultHome(context)
+    }
 
     MaterialTheme {
         Surface(Modifier.fillMaxSize(), color = Black) {
-            when (screen) {
-                "apps" -> AppDrawer(
-                    apps.filter { it.label.contains(query, true) || it.packageName.contains(query, true) },
-                    query, { query = it }, { screen = "home" }, { pkg ->
-                        context.packageManager.getLaunchIntentForPackage(pkg)?.let(context::startActivity)
-                    }
-                )
-                "setup" -> SetupScreen(
-                    hasUsageAccess(context), isDefaultHome(context), { screen = "home" },
-                    { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) },
-                    { requestDefaultHome(context) },
-                    { refreshApps() }
-                )
-                else -> HomeScreen(
-                    { query = ""; screen = "apps" }, { screen = "setup" }
-                )
+            Box(
+                Modifier.fillMaxSize()
+                    .background(Black)
+                    .safeDrawingPadding()
+            ) {
+                when (screen) {
+                    "apps" -> AppDrawer(
+                        apps.filter { it.label.contains(query, true) || it.packageName.contains(query, true) },
+                        query, { query = it }, {
+                            screen = "home"
+                            query = ""
+                        }, { pkg ->
+                            context.packageManager.getLaunchIntentForPackage(pkg)?.let(context::startActivity)
+                        }
+                    )
+                    "setup" -> SetupScreen(
+                        hasUsageAccess(context), defaultHome, { screen = "home" },
+                        { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) },
+                        { requestHomeRole() },
+                        { refreshApps() }
+                    )
+                    else -> HomeScreen(
+                        { query = ""; screen = "apps" }, { screen = "setup" }
+                    )
+                }
             }
         }
     }
@@ -171,7 +209,7 @@ private fun SetupScreen(usageGranted: Boolean, isDefaultHome: Boolean, onBack: (
         SetupCard(
             "Default Home app",
             if (isDefaultHome) "ACTIVE" else "NOT SET",
-            if (isDefaultHome) "CleanYourPhone is your current Home app." else "Set CleanYourPhone as your Home app to use it as your launcher.",
+            if (isDefaultHome) "CleanYourPhone is your current Home app." else "Choose CleanYourPhone in Android's Home app picker.",
             onSetHome
         )
         Spacer(Modifier.height(20.dp))
@@ -197,15 +235,6 @@ private fun isDefaultHome(context: Context): Boolean {
     val roleManager = context.getSystemService(RoleManager::class.java)
     return roleManager?.isRoleAvailable(RoleManager.ROLE_HOME) == true &&
         roleManager.isRoleHeld(RoleManager.ROLE_HOME)
-}
-
-private fun requestDefaultHome(context: Context) {
-    val roleManager = context.getSystemService(RoleManager::class.java)
-    if (roleManager?.isRoleAvailable(RoleManager.ROLE_HOME) == true) {
-        context.startActivity(roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME))
-    } else {
-        context.startActivity(Intent("android.settings.HOME_SETTINGS"))
-    }
 }
 
 private fun hasUsageAccess(context: Context): Boolean {
