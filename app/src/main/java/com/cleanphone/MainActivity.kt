@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Process
+import android.app.role.RoleManager
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -76,8 +77,9 @@ private fun CleanPhoneApp() {
                     }
                 )
                 "setup" -> SetupScreen(
-                    hasUsageAccess(context), { screen = "home" },
+                    hasUsageAccess(context), isDefaultHome(context), { screen = "home" },
                     { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) },
+                    { requestDefaultHome(context) },
                     { refreshApps() }
                 )
                 else -> HomeScreen(
@@ -154,7 +156,7 @@ private fun AppDrawer(apps: List<LaunchableApp>, query: String, onQuery: (String
 }
 
 @Composable
-private fun SetupScreen(usageGranted: Boolean, onBack: () -> Unit, onUsage: () -> Unit, onRefresh: () -> Unit) {
+private fun SetupScreen(usageGranted: Boolean, isDefaultHome: Boolean, onBack: () -> Unit, onUsage: () -> Unit, onSetHome: () -> Unit, onRefresh: () -> Unit) {
     Column(Modifier.fillMaxSize().background(Black).padding(24.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Default.ArrowBack, "Back", tint = White, modifier = Modifier.clickable { onBack() }.padding(8.dp))
@@ -166,7 +168,12 @@ private fun SetupScreen(usageGranted: Boolean, onBack: () -> Unit, onUsage: () -
         Spacer(Modifier.height(24.dp))
         SetupCard("Usage access", if (usageGranted) "GRANTED" else "NOT ENABLED", "Lets a future usage-insights feature read app activity. This does not block apps.", onUsage)
         Spacer(Modifier.height(12.dp))
-        SetupCard("Default Home app", "OPTIONAL", "Choose CleanYourPhone in Android Settings → Apps → Default apps → Home app.") { }
+        SetupCard(
+            "Default Home app",
+            if (isDefaultHome) "ACTIVE" else "NOT SET",
+            if (isDefaultHome) "CleanYourPhone is your current Home app." else "Set CleanYourPhone as your Home app to use it as your launcher.",
+            onSetHome
+        )
         Spacer(Modifier.height(20.dp))
         Button(onClick = onRefresh, colors = ButtonDefaults.buttonColors(containerColor = Panel, contentColor = White)) { Text("Refresh installed apps") }
         Spacer(Modifier.height(20.dp))
@@ -183,6 +190,21 @@ private fun SetupCard(title: String, status: String, detail: String, onClick: ()
         }
         Spacer(Modifier.height(7.dp))
         Text(detail, color = Muted, fontSize = 12.sp)
+    }
+}
+
+private fun isDefaultHome(context: Context): Boolean {
+    val roleManager = context.getSystemService(RoleManager::class.java)
+    return roleManager?.isRoleAvailable(RoleManager.ROLE_HOME) == true &&
+        roleManager.isRoleHeld(RoleManager.ROLE_HOME)
+}
+
+private fun requestDefaultHome(context: Context) {
+    val roleManager = context.getSystemService(RoleManager::class.java)
+    if (roleManager?.isRoleAvailable(RoleManager.ROLE_HOME) == true) {
+        context.startActivity(roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME))
+    } else {
+        context.startActivity(Intent("android.settings.HOME_SETTINGS"))
     }
 }
 
